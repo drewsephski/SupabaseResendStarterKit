@@ -1,144 +1,126 @@
-// Supabase Auth Hook for sending custom emails via Resend
-// Setup type definitions for built-in Supabase Runtime APIs
-import "@supabase/functions-js/edge-runtime.d.ts";
-import { Webhook } from "standardwebhooks";
+import { createClient } from "supabase";
 import { Resend } from "resend";
 
-const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
-const HOOK_SECRET = Deno.env.get("SEND_EMAIL_HOOK_SECRET");
-const SENDER_EMAIL = Deno.env.get("SENDER_EMAIL");
-
-const resend = new Resend(RESEND_API_KEY);
-
-// Mapping of email action types to Resend template IDs and subjects
-// You need to create these templates in your Resend dashboard
-const EMAIL_TEMPLATES = {
-  signup: "confirm-account", // Create this template in Resend
-  recovery: "reset-password", // Create this template in Resend
-  password_changed_notification: "password-changed-notification", // Create this template in Resend
-};
-
-// Types for the webhook payload
 interface WebhookPayload {
-  user: {
+  type: "signup" | "recovery" | "invite" | "confirmation";
+  table: string;
+  record: {
     id: string;
     email: string;
-    user_metadata?: Record<string, unknown>;
+    user_metadata: {
+      full_name?: string;
+      [key: string]: any;
+    };
+    [key: string]: any;
   };
-  email_data: {
-    token: string;
-    token_hash: string;
-    redirect_to: string;
-    email_action_type: keyof typeof EMAIL_TEMPLATES;
-    site_url: string;
-    token_new?: string;
-    token_hash_new?: string;
-  };
+  schema: string;
+  old_record: null;
 }
 
-Deno.serve(async (req) => {
-  if (req.method !== "POST") {
-    return new Response("not allowed", { status: 400 });
-  }
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
 
-  if (!RESEND_API_KEY || !HOOK_SECRET || !SENDER_EMAIL) {
-    console.error("Missing required environment variables.");
-    return new Response("Internal Server Error: Configuration missing", {
-      status: 500,
-    });
-  }
+const resend = new Resend(Deno.env.get("RESEND_API_KEY") as string);
 
-  const payload = await req.text();
-  const headers = Object.fromEntries(req.headers);
-  const wh = new Webhook(HOOK_SECRET.replace("v1,whsec_", ""));
+const handler = async (req: Request): Promise<Response> => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
 
   try {
-    // Verify the webhook signature and extract payload
-    // We cast to unknown first then WebhookPayload because verify returns any
-    const {
-      user,
-      email_data: { token_hash, redirect_to, email_action_type, site_url },
-    } = wh.verify(payload, headers) as unknown as WebhookPayload;
+    const payload: WebhookPayload = await req.json();
 
-    // Get the template configuration for this action
-    const templateConfig = EMAIL_TEMPLATES[email_action_type];
+    const { type, record } = payload;
 
-    if (!templateConfig) {
-      console.warn(`No template found for action type: ${email_action_type}`);
-      // Fallback or return error depending on your preference.
-      // Returning 200 to avoid retries if you don't want to handle this type.
-      throw new Error(`Unsupported email action type: ${email_action_type}`);
+    let subject = "";
+    let html = "";
+    let text = "";
+
+    const userEmail = record.email;
+    const userName = record.user_metadata?.full_name || "User";
+
+    switch (type) {
+      case "signup":
+        subject = "Welcome to Next.js Supabase Starter!";
+        html = `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h1 style="color: #333;">Welcome ${userName}!</h1>
+            <p>Thank you for signing up. Please click the link below to confirm your email address:</p>
+            <p><a href="{{ .ConfirmationURL }}" style="background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">Confirm Email</a></p>
+            <p>If you didn't create an account, you can safely ignore this email.</p>
+            <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="color: #666; font-size: 12px;">This email was sent by Next.js Supabase Starter</p>
+          </div>
+        `;
+        text = `Welcome ${userName}!\n\nThank you for signing up. Please visit {{ .ConfirmationURL }} to confirm your email address.\n\nIf you didn't create an account, you can safely ignore this email.`;
+        break;
+
+      case "recovery":
+        subject = "Reset your password";
+        html = `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h1 style="color: #333;">Reset your password</h1>
+            <p>Hi ${userName},</p>
+            <p>We received a request to reset your password. Click the link below to set a new password:</p>
+            <p><a href="{{ .ConfirmationURL }}" style="background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">Reset Password</a></p>
+            <p>This link will expire in 1 hour for security reasons.</p>
+            <p>If you didn't request a password reset, you can safely ignore this email.</p>
+            <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="color: #666; font-size: 12px;">This email was sent by Next.js Supabase Starter</p>
+          </div>
+        `;
+        text = `Hi ${userName},\n\nWe received a request to reset your password. Visit {{ .ConfirmationURL }} to set a new password.\n\nThis link will expire in 1 hour.\n\nIf you didn't request a password reset, you can safely ignore this email.`;
+        break;
+
+      case "invite":
+        subject = "You're invited to join Next.js Supabase Starter";
+        html = `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h1 style="color: #333;">You're invited!</h1>
+            <p>Hi ${userName},</p>
+            <p>You've been invited to join Next.js Supabase Starter. Click the link below to accept your invitation:</p>
+            <p><a href="{{ .ConfirmationURL }}" style="background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">Accept Invitation</a></p>
+            <p>This invitation will expire in 7 days.</p>
+            <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="color: #666; font-size: 12px;">This email was sent by Next.js Supabase Starter</p>
+          </div>
+        `;
+        text = `Hi ${userName},\n\nYou've been invited to join Next.js Supabase Starter. Visit {{ .ConfirmationURL }} to accept your invitation.\n\nThis invitation will expire in 7 days.`;
+        break;
+
+      default:
+        throw new Error(`Unsupported email type: ${type}`);
     }
 
-    // Construct the confirmation URL
-    const queryParams = new URLSearchParams({
-      token_hash,
-      type: email_action_type,
-    });
-
-    if (redirect_to) {
-      // The Next.js route expects 'next' parameter for the redirect path
-      try {
-        const nextPath = new URL(redirect_to).pathname;
-        queryParams.append("next", nextPath);
-      } catch {
-        // If redirect_to is not a full URL, use it as is
-        queryParams.append("next", redirect_to);
-      }
-    }
-
-    // Use the origin from redirect_to if available to ensure we point to the correct client
-    let baseUrl = site_url;
-    if (redirect_to && redirect_to.startsWith("http")) {
-      try {
-        const url = new URL(redirect_to);
-        baseUrl = url.origin;
-      } catch {
-        // invalid url, stick to site_url
-      }
-    }
-
-    const confirmationUrl = `${baseUrl}/auth/${email_action_type === "signup" ? "confirm" : "update-password"}?${queryParams.toString()}`;
-
-    // Send the email via Resend
-    const { error } = await resend.emails.send({
-      from: SENDER_EMAIL,
-      to: [user.email],
-      template: {
-        id: templateConfig,
-        variables: {
-          USER_EMAIL: user.email,
-          CONFIRMATION_URL: confirmationUrl,
-        },
-      },
+    const { data, error } = await resend.emails.send({
+      from: Deno.env.get("SENDER_EMAIL") as string,
+      to: [userEmail],
+      subject,
+      html,
+      text,
     });
 
     if (error) {
+      console.error("Error sending email:", error);
       throw error;
     }
 
-    console.log(
-      `Email sent successfully for ${email_action_type} to ${user.email}`
-    );
+    console.log("Email sent successfully:", data);
 
-    // Success response
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({ success: true, data }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,
-      headers: { "Content-Type": "application/json" },
     });
-  } catch (error) {
-    console.error("Error processing email webhook:", error);
 
-    return new Response(
-      JSON.stringify({
-        error: {
-          message: error instanceof Error ? error.message : "Unknown error",
-        },
-      }),
-      {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+  } catch (error) {
+    console.error("Error in send-auth-emails function:", error);
+    return new Response(JSON.stringify({ error: error.message }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 500,
+    });
   }
-});
+};
+
+Deno.serve(handler);

@@ -1,7 +1,7 @@
 
 [functions.send-auth-emails]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/send-auth-emails/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
@@ -9,3 +9,44 @@ entrypoint = "./functions/send-auth-emails/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/send-auth-emails/*.html" ]
+
+[functions.sent-auth-emails]
+enabled = true
+verify_jwt = true
+import_map = "./functions/sent-auth-emails/deno.json"
+# Uncomment to specify a custom file path to the entrypoint.
+# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
+entrypoint = "./functions/sent-auth-emails/index.ts"
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# For example, if you want to serve static HTML pages in your function:
+# static_files = [ "./functions/sent-auth-emails/*.html" ]
+
+[functions.oauth-authorize]
+enabled = true
+verify_jwt = false
+import_map = "./functions/oauth-authorize/deno.json"
+entrypoint = "./functions/oauth-authorize/index.ts"
+
+[functions.oauth-token]
+enabled = true
+verify_jwt = false
+import_map = "./functions/oauth-token/deno.json"
+entrypoint = "./functions/oauth-token/index.ts"
+
+[functions.api-profile]
+enabled = true
+verify_jwt = false
+import_map = "./functions/api-profile/deno.json"
+entrypoint = "./functions/api-profile/index.ts"
+
+[functions.api-admin]
+enabled = true
+verify_jwt = false
+import_map = "./functions/api-admin/deno.json"
+entrypoint = "./functions/api-admin/index.ts"
+
+[functions.api-health]
+enabled = true
+verify_jwt = false
+import_map = "./functions/api-health/deno.json"
+entrypoint = "./functions/api-health/index.ts"
